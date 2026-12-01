@@ -155,6 +155,7 @@
   // Des euros entiers, et chaque total est la somme des lignes affichées (Moteur.entiers).
   const M = window.Moteur;
   const som = (l) => l.reduce((s, x) => s + x, 0);
+  const c2 = (x) => Math.round(x * 100) / 100;
   const note = (t) => el('p', 'v-note', t);
   const dec1 = (x) => String(Math.round(Number(x) * 10) / 10).replace('.', ',');
   const pc = (x) => (x < 0 ? '−' : '') + sp(new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(Math.abs(x * 100))) + ' %';
@@ -279,16 +280,17 @@
   // Épargne par mois, en euros entiers (servent à Ce mois-ci et à l'onglet Épargne)
   const nomDe = (k) => MOIS_L[Number(k.slice(5, 7)) - 1];
   const moisAvant = (k) => { const a = Number(k.slice(0, 4)), m = Number(k.slice(5, 7)); return m === 1 ? (a - 1) + '-12' : a + '-' + String(m - 1).padStart(2, '0'); };
-  // Euros entiers d'un mois : chaque ligne du calcul arrondie seule, le total calculé à partir des lignes affichées
+  // Calcul d'un mois au centime : la page du mois l'affiche ainsi, pour que chaque ligne garde sa vraie valeur (un arrondi à l'euro
+  // près de chaque ligne ne tombe pas juste avec le total). Les listes arrondissent ensuite à l'euro le reste, le manque ou le total.
   const chiffresMois = (x) => {
     // ec : mois en cours avant le salaire (prévision sur objectif). Sinon (mois fini, ou salaire arrivé), le calcul suit l'argent réel ;
     // les retraits d'épargne n'y sont pas une rentrée du mois : ils vont avec les virements (retiré, viré, puis reste à virer ou manque).
-    const k = x.calcul, ec = x.etat === 'prevu' && !x.bascule, R = ec ? 0 : Math.round(x.retraits || 0);
+    const k = x.calcul, ec = x.etat === 'prevu' && !x.bascule, R = ec ? 0 : c2(x.retraits || 0);
     // Mois d'avant : en argent réel, son manque sort de ce mois ; « non reporté » veut dire qu'il a été pris sur ce que tu pouvais dépenser
     const av = nomDe(moisAvant(x.cle)), dAv = de(av);
     const rep = k.depart ? ['Argent d’avant le budget', k.report, 'Sur le compte au départ du suivi']
       : ec ? ['Report ' + dAv, k.report, '']
-      : [(k.report < 0 ? 'Manque ' : 'Report ') + dAv, k.report, k.report < 0 ? (k.reporte !== false ? 'Reporté sur ' + nomDe(x.cle) : 'Déjà pris sur ce que tu pouvais dépenser') : ''];
+      : [(k.report < 0 ? 'Manque ' : 'Report ') + dAv, k.report, k.report < 0 ? (k.reporte !== false ? 'Reporté sur ' + nomDe(x.cle) : 'Rattrapé en dépensant moins') : ''];
     const lib = ['Gardé pour dépenser', k.libere || 0, 'Non viré le mois d’avant'];
     const l = ec
       ? [['Objectif d’épargne', k.part, k.pct + ' % du reste du mois'], rep, ['Rentrées ajoutées', k.ajoute], ['Rattrapé sur tes dépenses', k.retenu || 0], ['Dépassement à ce jour', k.depasse]]
@@ -297,17 +299,15 @@
         ['Loisirs et variables', k.plafonds - k.depenses, 'Budget ' + eur(k.plafonds) + ', dépensé ' + eur(k.depenses)],
         ['Charges fixes', k.fixes_prevues - k.fixes - (k.fixes_venir || 0), 'Prévu ' + eur(k.fixes_prevues) + ', ' + (k.fixes_venir ? 'compté ' : 'payé ') + eur(k.fixes + (k.fixes_venir || 0))],
         ['Revenus sous les charges fixes', k.sous_fixes, 'Revenus ' + eur(k.revenus)],
-        ['Enveloppes au-delà de la caisse', -k.trou, 'La caisse ne suffisait pas'], ['Rentrées exceptionnelles', k.exc], ['Hors budget et à classer', k.hors], ['Mouvements internes', k.interne - (x.retraits || 0)], rep, lib];
-    // Euros entiers dont la somme tombe juste avec le total arrondi
-    const ent = M.entiers(l.map((y) => y[1] || 0));
-    const lignes = l.map(([t, , s], i) => ({ t, n: ent[i], s })).filter((y, i) => i === 0 || y.n !== 0);
-    const a = som(lignes.map((y) => y.n)), v = Math.round(x.vire), ecart = a + R - v;
+        ['Enveloppes hors caisse', -k.trou, 'La caisse ne suffisait pas'], ['Rentrées exceptionnelles', k.exc], ['Hors budget et à classer', k.hors], ['Mouvements internes', k.interne - (x.retraits || 0)], rep, lib];
+    const lignes = l.map(([t, n, s]) => ({ t, n: c2(n || 0), s })).filter((y, i) => i === 0 || y.n !== 0);
+    const a = c2(som(lignes.map((y) => y.n))), v = c2(x.vire), ecart = c2(a + R - v);
     const nv = x.non_vire > 0 ? Math.max(0, ecart) : 0;
     return { lignes, a, v, r: R, ecart, nv, reste: nv ? 0 : Math.max(0, ecart), trop: !ec && a >= 0 ? Math.max(0, -ecart) : 0, manque: !ec && a < 0 ? Math.max(0, -ecart) : 0, retraits: Math.round(x.retraits || 0) };
   };
   const vires = (v) => eur(v) + (v > 1 ? ' virés' : ' viré');
   const termines = () => (V().epargne_mois || []).filter((x) => x.etat === 'termine');
-  const aVirerAffiche = () => som(termines().map((x) => chiffresMois(x).reste));
+  const aVirerAffiche = () => som(termines().map((x) => Math.round(chiffresMois(x).reste)));
 
   // Ce qui demande une action, et rien d'autre
   const pageMt = () => pousser({ retour: 'Épargne', titre: () => cap(V().epargne.mois), sous: () => 'Mois terminé : plafonds et charges fixes', corps: corpsMt });
@@ -387,11 +387,12 @@
     corps: () => {
       const v = V(), x = (v.epargne_mois || []).find((y) => y.cle === cle); if (!x) return [note('Ce mois n’est plus dans la liste.')];
       const k = chiffresMois(x), prevu = x.etat === 'prevu', out = [];
-      out.push(calcul(k.lignes.map((y, i) => ligne({ titre: y.t, sous: y.s, val: i === 0 ? (prevu ? signe(y.n) : eur(y.n)) : (y.n < 0 ? '−' + eur(-y.n) : '+' + eur(y.n)) }))
-        .concat([ligne({ titre: k.a < 0 && !(prevu && !x.bascule) ? 'Le mois finit à' : prevu ? (x.bascule ? cap(nomDe(cle)) + ' laisse à ce jour' : 'Prévu à épargner') : 'À épargner', val: eur(k.a), valCls: k.a < 0 ? 'neg' : '', total: true })])));
-      const fin = k.manque ? ligne({ titre: 'Il manque', val: eur(k.manque), valCls: 'neg', total: true }) : k.trop ? ligne({ titre: 'Viré en plus', val: eur(k.trop), total: true }) : ligne({ titre: 'Reste à virer', val: eur(k.reste), total: true });
-      out.push(calcul((k.r ? [ligne({ titre: 'Retiré de l’épargne', val: '+' + eur(k.r) }), ligne({ titre: 'Viré vers l’épargne', val: moins(k.v) })] : [ligne({ titre: 'Déjà viré', val: moins(k.v) })])
-        .concat(k.nv ? [ligne({ titre: 'Gardé, non viré', val: moins(k.nv) })] : [], [fin])));
+      out.push(calcul(k.lignes.map((y, i) => ligne({ titre: y.t, sous: y.s, val: i === 0 ? (prevu ? signe2(y.n) : eur2(y.n)) : (y.n < 0 ? '−' + eur2(-y.n) : '+' + eur2(y.n)) }))
+        .concat([ligne({ titre: k.a < 0 && !(prevu && !x.bascule) ? 'Le mois finit à' : prevu ? (x.bascule ? cap(nomDe(cle)) + ' laisse à ce jour' : 'Prévu à épargner') : 'À épargner', val: eur2(k.a), valCls: k.a < 0 ? 'neg' : '', total: true })])));
+      const moins2 = (n) => (n > 0 ? '−' : n < 0 ? '+' : '') + eur2(Math.abs(n));
+      const fin = k.manque ? ligne({ titre: 'Il manque', val: eur2(k.manque), valCls: 'neg', total: true }) : k.trop ? ligne({ titre: 'Viré en plus', val: eur2(k.trop), total: true }) : ligne({ titre: 'Reste à virer', val: eur2(k.reste), total: true });
+      out.push(calcul((k.r ? [ligne({ titre: 'Retiré de l’épargne', val: '+' + eur2(k.r) }), ligne({ titre: 'Viré vers l’épargne', val: moins2(k.v) })] : [ligne({ titre: 'Déjà viré', val: moins2(k.v) })])
+        .concat(k.nv ? [ligne({ titre: 'Gardé, non viré', val: moins2(k.nv) })] : [], [fin])));
       if (prevu) {
         out.push(note(x.bascule ? 'Ton salaire est arrivé : ce montant est ce que le mois laisse à ce jour.' : 'C’est une prévision : elle suppose que tu dépenses ce que tu peux encore dépenser, ni plus, ni moins. Ce que tu ne dépenses pas s’y ajoutera à la fin du mois.'));
         const nr = Math.round(-(x.calcul.non_reporte || 0));
@@ -410,7 +411,7 @@
       // « Je ne le vire pas » : un reste à virer redevient dépensable
       if (!prevu && (k.reste > 0 || k.nv > 0)) {
         out.push(liste([interrupteur({ ic: 'pieces', ton: 'var(--gray)', titre: 'Je ne le vire pas', on: k.nv > 0, change: (on) => nePasVirer(cle, on) })]));
-        out.push(note(k.nv > 0 ? 'Les ' + eur(k.nv) + ' ne sont plus à virer : tu peux les dépenser.' : 'Si tu ne vires pas ces ' + eur(k.reste) + ', ils redeviennent dépensables ce mois-ci.'));
+        out.push(note(k.nv > 0 ? 'Les ' + eur2(k.nv) + ' ne sont plus à virer : tu peux les dépenser.' : 'Si tu ne vires pas ces ' + eur2(k.reste) + ', ils redeviennent dépensables ce mois-ci.'));
       }
       const toutes = dash.data('operations').data || [];
       const retraits = prevu && !x.bascule ? [] : toutes.filter((o) => o.poste === M.EPARGNE && Number(o.montant) > 0 && o.mois === cle);
