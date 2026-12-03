@@ -482,31 +482,50 @@
 
   // ================= Patrimoine =================
   dash.draw('v_pat_sous', (p) => { const e = A.bundle().export; p.textContent = e ? 'Au ' + Number(e.slice(8, 10)) + ' ' + MOIS_L[Number(e.slice(5, 7)) - 1] : ''; });
-  let serie = 'net';
+  // Ce qui a bougé dans un mois terminé : mis de côté, prêt remboursé, marchés (le reste). Les lignes font le total.
+  const moisNomL = (k) => MOIS_L[Number(k.slice(5, 7)) - 1];
+  const lignesBouge = (b) => {
+    const [mi, pr, ma] = M.entiers([b.mis, b.pret, b.marches === null ? 0 : b.marches]);
+    const sousMis = b.mis_tr && Math.round(b.mis_livret) ? 'Livret A, Trade Republic, PEA' : b.mis_tr ? 'Trade Republic et PEA' : 'Livret A';
+    const rows = [
+      ligne({ ic: 'banque', ton: 'var(--green)', titre: 'Mis de côté', sous: sousMis, val: signe(mi), valCls: mi < 0 ? 'neg' : 'pos' }),
+      ligne({ ic: 'diplome', ton: 'var(--orange)', titre: 'Prêt remboursé', sous: 'Ce que ta dette a baissé', val: signe(pr), valCls: pr < 0 ? 'neg' : 'pos' }),
+      b.marches === null
+        ? ligne({ ic: 'hausse', ton: 'var(--indigo)', titre: 'Marchés', sous: 'Pas encore connu', val: '?' })
+        : ligne({ ic: 'hausse', ton: 'var(--indigo)', titre: 'Marchés', sous: 'PEA, actions et intérêts', val: signe(ma), valCls: ma < 0 ? 'neg' : 'pos' })];
+    return { rows, total: b.marches === null ? null : mi + pr + ma };
+  };
+  const manqueBouge = (b) => note('Pour la ligne Marchés, il manque ' + b.manque.join(', ') + '. Importe le PDF Trade Republic (et son export) dans les jours qui entourent la fin du mois.');
+  const pastilleBouge = (t) => el('span', 'v-pastille' + (t < 0 ? ' r' : ''), (t >= 0 ? '▲ ' : '▼ ') + eur(Math.abs(t)));
+  const pageBouges = () => pousser({
+    retour: 'Patrimoine', titre: () => 'Mois par mois', sous: () => 'Ce qui a fait bouger ta valeur nette',
+    corps: () => {
+      const out = [];
+      V().patrimoine.bouges.forEach((b) => {
+        const { rows, total } = lignesBouge(b), h = section(cap(M.moisLabel(b.mois)));
+        if (total !== null) { const pl = pastilleBouge(total); pl.style.marginLeft = '8px'; h.append(pl); }
+        out.push(h, liste(rows));
+        if (b.marches === null) out.push(note('Il manque ' + b.manque.join(', ') + '.'));
+      });
+      out.push(note('Mis de côté : l’argent entré dans le Livret A, le PEA et Trade Republic, retraits déduits. Prêt remboursé : ce que ta dette a baissé. Marchés : tout le reste, donc les gains et les pertes du PEA et des actions, et les intérêts.'));
+      return out;
+    }
+  });
   dash.draw('v_pat', (c) => {
     const p = V().patrimoine, out = [];
-    const seg = el('div', 'v-segment'); seg.setAttribute('role', 'group');
-    [['net', 'Net'], ['brut', 'Ce que j’ai'], ['dette', 'Ce que je dois']].forEach(([k, t]) => { const b = el('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', String(serie === k)); b.onclick = () => { serie = k; dash.draw('v_pat'); }; seg.append(b); });
-    out.push(seg);
-    const val = serie === 'net' ? p.net : serie === 'brut' ? p.brut : -(p.dette || 0);
-    out.push(el('div', 'v-gros' + (val < 0 ? ' neg' : ''), eur(val)));
-    // Avant la première valeur saisie du PEA et de Trade Republic, la courbe n'est pas comparable : seule la dette l'est
-    const pts = serie === 'dette' ? p.courbe : p.courbe.filter((q) => q.suivi);
-    if (pts.length <= 1 && serie !== 'dette') { const d1 = p.courbe.find((q) => q.suivi); out.push(note('Tes placements sont suivis depuis ' + (d1 ? MOIS_L[Number(d1.mois.slice(5, 7)) - 1] : 'peu de temps') + '. La variation et la courbe apparaîtront avec le mois suivant.')); }
-    if (pts.length > 1) {
-      const d0 = serie === 'dette' ? -pts[0].dette : pts[0][serie], dv = val - d0, bonne = serie === 'dette' ? dv >= 0 : dv >= 0;
-      const pill = el('span', 'v-pastille' + (bonne ? '' : ' r'), (dv >= 0 ? '▲ ' : '▼ ') + eur(Math.abs(dv)) + ' depuis fin ' + moisCourt(pts[0].mois)); pill.style.marginTop = '6px'; out.push(pill);
-      const W = 340, H = 120, x0 = 4, x1 = W - 4, y0 = 8, y1 = H - 22, ys = pts.map((q) => (serie === 'dette' ? -q.dette : q[serie]));
-      const mn = Math.min(...ys), mx = Math.max(...ys), X = (i) => x0 + (x1 - x0) * i / (pts.length - 1), Y = (y) => y1 - (y1 - y0) * (y - mn) / ((mx - mn) || 1);
-      const coul = serie === 'dette' ? 'var(--red)' : 'var(--green)', l = ys.map((y, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1)).join(' ');
-      const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Évolution mois par mois' });
-      s.append(svg('path', { d: l + ` L${x1} ${y1} L${x0} ${y1} Z`, fill: coul, opacity: 0.14 }), svg('path', { d: l, stroke: coul, 'stroke-width': 3, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }),
-        svg('circle', { cx: X(pts.length - 1), cy: Y(ys[ys.length - 1]), r: 4.5, fill: coul }));
-      const pas = Math.ceil(pts.length / 6);
-      pts.forEach((q, i) => { if (i % pas === 0 || i === pts.length - 1) s.append(svg('text', { x: X(i), y: H - 4, 'text-anchor': i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle' }, moisCourt(q.mois))); });
-      const box = el('div', 'v-graph'); box.append(s); out.push(box);
+    out.push(el('div', 'v-etiq-pat', 'Valeur nette'), el('div', 'v-gros' + (p.net < 0 ? ' neg' : ''), eur(p.net)));
+    const b = p.bouges[0];
+    if (!b) out.push(note('Ce qui fait bouger ta valeur nette apparaîtra après ton premier mois terminé.'));
+    else {
+      const { rows, total } = lignesBouge(b);
+      const h = el('button', 'v-bouge-titre'); h.type = 'button'; h.onclick = () => pageBouges();
+      h.append(el('span', '', 'Variation en ' + moisNomL(b.mois)));
+      if (total !== null) h.append(pastilleBouge(total));
+      h.append(chev());
+      out.push(h, liste(rows, true));
+      if (b.marches === null) out.push(manqueBouge(b));
     }
-    if (!p.complet) { const b = el('button', 'app-btn', 'Compléter mes placements'); b.type = 'button'; b.style.cssText = 'width:100%;margin-top:12px'; b.onclick = () => placer(p.livret === null ? 'livret' : p.pea === null ? 'pea' : p.tr === null ? 'tr' : 'pret'); out.push(b); }
+    if (!p.complet) { const bt = el('button', 'app-btn', 'Compléter mes placements'); bt.type = 'button'; bt.style.cssText = 'width:100%;margin-top:12px'; bt.onclick = () => placer(p.livret === null ? 'livret' : p.pea === null ? 'pea' : p.tr === null ? 'tr' : 'pret'); out.push(bt); }
     c.replaceChildren(...out);
   });
   // Les comptes ne sont affichés qu'ici
