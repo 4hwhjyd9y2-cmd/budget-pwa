@@ -109,7 +109,7 @@ Les données existent seulement sur l'appareil. Trois mécanismes, appliqués un
 ## Sauvegarde, import, sécurité
 
 - Sauvegarde : fichier JSON, chiffré si un mot de passe est donné (AES-GCM, clé dérivée par PBKDF2). Toute modification peut être annulée depuis le message qui la confirme.
-- Import : sauvegarde (`.json`), export bancaire (`.zip` ou `.csv`), export Trade Republic (`.csv`, solde espèces et ses fins de mois), « État du patrimoine net » Trade Republic (`.pdf`, lu par `Moteur.lirePDF` sans bibliothèque : valeur du PEA, espèces, actions du compte-titres dans `tr.titres` ; refusé si les montants ne tombent pas juste avec le total ; le PDF n'est pas gardé).
+- Import : sauvegarde (`.json`), export bancaire (`.zip` ou `.csv`), export Trade Republic (`.csv`, solde espèces et ses fins de mois), « État du patrimoine net » Trade Republic (`.pdf`, lu par `Moteur.lirePDF` sans bibliothèque : valeur du PEA, espèces, placements du compte-titres dans `tr.titres` (toutes les autres lignes du tableau Portefeuille : actions, obligataire, crypto) ; un PDF plus ancien complète `tr.actions` sans remplacer la valeur du jour ; refusé si les montants ne tombent pas juste avec le total ; le PDF n'est pas gardé).
 - Aucun texte importé n'est inséré comme HTML : uniquement `textContent`. CSP stricte (`script-src 'self'`), aucun script ni police hébergés ailleurs.
 
 ## Tester en local

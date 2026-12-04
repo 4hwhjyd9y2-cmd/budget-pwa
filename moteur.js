@@ -954,7 +954,10 @@
     // Seules les lignes du tableau « Portefeuille » comptent (avant TOTAL)
     const fin = lignes.findIndex((q) => /^TOTAL\b/i.test(q)), tab = fin > 0 ? lignes.slice(0, fin) : lignes;
     const pv = (re) => val(re, tab);
-    const res = { date: d[3] + '-' + d[2] + '-' + d[1], pea: pv(/^Plan d.?[ÉE]pargne en Actions/i), especes: pv(/^Esp[èe]ces\b/i), titres: pv(/^Compte-Titres\b/i), total: val(/^TOTAL\b/i) };
+    // Placements du compte-titres : chaque ligne du tableau autre que le PEA et les espèces (Compte-Titres, Obligataire, Wallet Crypto…)
+    const deb = tab.findIndex((q) => /^PORTEFEUILLE\b/i.test(q)), lignesTab = (deb >= 0 ? tab.slice(deb + 1) : tab).filter((q) => montant.test(q) && /^[A-Za-zÀ-ÿ]/.test(q));
+    const autres = lignesTab.filter((q) => !/^Plan d.?[ÉE]pargne en Actions/i.test(q) && !/^Esp[èe]ces\b/i.test(q)).reduce((s, q) => s + nb(montant.exec(q)[1]), 0);
+    const res = { date: d[3] + '-' + d[2] + '-' + d[1], pea: pv(/^Plan d.?[ÉE]pargne en Actions/i), especes: pv(/^Esp[èe]ces\b/i), titres: r2(autres), total: val(/^TOTAL\b/i) };
     if (Math.abs(res.pea + res.especes + res.titres - res.total) > 0.02) throw new Error('Les montants de ce PDF ne tombent pas juste avec son total : rien n’a été changé.');
     return res;
   }

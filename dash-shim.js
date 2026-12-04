@@ -147,8 +147,9 @@
         P.pea = (P.pea || []).filter((x) => x.date !== e.date).concat([{ date: e.date, valeur: e.pea }]);
         // Un export CSV plus récent garde son solde espèces ; les actions viennent toujours du PDF
         if (!P.tr || !P.tr.date || P.tr.date <= e.date) { const fins = Object.assign({}, P.tr && P.tr.fins); fins[e.date.slice(0, 7)] = e.especes; P.tr = Object.assign({}, P.tr, { date: e.date, solde: e.especes, fins }); }
-        const actions = ((P.tr && P.tr.actions) || []).filter((x) => x.date !== e.date).concat([{ date: e.date, valeur: e.titres }]);
-        P.tr = Object.assign({}, P.tr, { titres: e.titres, actions });
+        // Un PDF plus ancien complète l'historique sans remplacer la valeur du jour
+        const actions = ((P.tr && P.tr.actions) || []).filter((x) => x.date !== e.date).concat([{ date: e.date, valeur: e.titres }]).sort((a, b) => (a.date < b.date ? -1 : 1));
+        P.tr = Object.assign({}, P.tr, { titres: actions[actions.length - 1].valeur, actions });
         sauver(Object.assign({}, bundle, { patrimoine: P }));
         sessionStorage.setItem('budget-msg', 'Trade Republic au ' + e.date.split('-').reverse().join('/').slice(0, 5) + ' : PEA ' + eur(e.pea) + ', espèces ' + eur(e.especes) + ', actions ' + eur(e.titres) + '.');
         location.hash = 'duree'; location.reload(); return;
