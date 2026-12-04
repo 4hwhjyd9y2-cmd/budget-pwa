@@ -357,6 +357,23 @@
   noter('et on dit ce qui manque', bSansFin.manque.some((t) => /PEA fin mai/.test(t)), bSansFin.manque.join(' / '));
   const bAncienTR = M.calculer(donnees({ patrimoine: Object.assign({}, patBouge, { tr: Object.assign({}, patBouge.tr, { versements: undefined }) }) })).vue.patrimoine.bouges[0];
   noter('un ancien import Trade Republic sans versements demande un nouvel import', bAncienTR.marches === null && bAncienTR.manque.some((t) => /nouvel import/.test(t)), bAncienTR.manque);
+  // Share for you SPIE : le prélèvement sur Trade Republic est un déplacement, l'abondement est mis de côté
+  const patSpie = Object.assign({}, patBouge, { tr: Object.assign({}, patBouge.tr, { fins: { '2026-04': 100, '2026-05': -300 }, solde: -300, spie: [{ date: '2026-05-30', montant: 600 }] }) });   // le prélèvement sort des espèces
+  const bSpie = M.calculer(donnees({ patrimoine: patSpie })).vue.patrimoine;
+  proche('SPIE sans valeur saisie : le montant versé', bSpie.spie, 600);
+  proche('le prélèvement SPIE ne change pas le mis de côté', bSpie.bouges[0].mis, 450);
+  proche('ni les marchés', bSpie.bouges[0].marches, 350);
+  const bAb = M.calculer(donnees({ patrimoine: Object.assign({}, patSpie, { spie: { valeurs: [{ date: '2026-06-05', valeur: 940 }], abondements: [{ date: '2026-06-05', montant: 340 }] } }) })).vue.patrimoine;
+  proche('SPIE : la valeur saisie remplace le montant versé', bAb.spie, 940);
+  proche('abondement de l’année affiché dans la fiche', bAb.spie_abond, 340);
+  const patJuin = Object.assign({}, patSpie, { spie: { valeurs: [{ date: '2026-06-05', valeur: 940 }], abondements: [{ date: '2026-06-05', montant: 340 }] } });
+  const bJuin = M.calculer(donnees({ export: '2026-07-03', patrimoine: patJuin })).vue.patrimoine.bouges[0];
+  proche('l’abondement compte dans le mis de côté de son mois', bJuin.mis_abond, 340);
+  const trSpie = M.lireTR(['"datetime","date","account_type","category","type","name","amount","fee","tax","description","counterparty_name","transaction_id"',
+    '"","2026-05-30","DEFAULT","CASH","TRANSFER_DIRECT_DEBIT_INBOUND","","-600.00","","","Sepa Direct Debit transfer to SPIE France","","t1"',
+    '"","2026-05-02","DEFAULT","CASH","TRANSFER_INSTANT_INBOUND","","200.00","","","Incoming transfer","","t2"'].join('\n'));
+  proche('export Trade Republic : le prélèvement SPIE est gardé à part', trSpie.spie[0].montant, 600);
+  proche('et ne compte pas dans les versements', trSpie.versements['2026-05'], 200);
   const trCsv = M.lireTR(['"datetime","date","account_type","category","type","name","amount","fee","tax","transaction_id"',
     '"","2026-05-02","DEFAULT","CASH","TRANSFER_INSTANT_INBOUND","X","200.00","","","t1"',
     '"","2026-05-10","DEFAULT","TRADING","BUY","Y","-150.00","-1.00","","t2"',

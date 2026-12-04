@@ -486,7 +486,7 @@
   const moisNomL = (k) => MOIS_L[Number(k.slice(5, 7)) - 1];
   const lignesBouge = (b) => {
     const [mi, pr, ma] = M.entiers([b.mis, b.pret, b.marches === null ? 0 : b.marches]);
-    const sousMis = b.mis_tr && Math.round(b.mis_livret) ? 'Livret A, Trade Republic, PEA' : b.mis_tr ? 'Trade Republic et PEA' : 'Livret A';
+    const sousMis = Math.round(b.mis_abond) ? 'Dont abondement SPIE ' + eur(b.mis_abond) : b.mis_tr && Math.round(b.mis_livret) ? 'Livret A, Trade Republic, PEA' : b.mis_tr ? 'Trade Republic et PEA' : 'Livret A';
     const rows = [
       ligne({ ic: 'banque', ton: 'var(--green)', titre: 'Mis de côté', sous: sousMis, val: signe(mi), valCls: mi < 0 ? 'neg' : 'pos' }),
       ligne({ ic: 'diplome', ton: 'var(--orange)', titre: 'Prêt remboursé', sous: 'Ce que ta dette a baissé', val: signe(pr), valCls: pr < 0 ? 'neg' : 'pos' }),
@@ -535,6 +535,7 @@
       ligne({ ic: 'banque', ton: 'var(--green)', titre: 'Livret A', sous: p.livret === null ? 'À saisir une fois' : dec1(p.matelas) + ' mois de dépenses', val: p.livret === null ? '—' : eur(p.livret), clic: () => placer('livret'), chev: true }),
       ligne({ ic: 'hausse', ton: 'var(--indigo)', titre: 'PEA', sous: p.pea_date ? 'Valeur du ' + p.pea_date.slice(0, 5) : 'À saisir', val: p.pea === null ? '—' : eur(p.pea), clic: () => placer('pea'), chev: true }),
       ligne({ ic: 'portefeuille', ton: 'var(--blue)', titre: 'Trade Republic', sous: !p.tr_date ? 'Importe son export' : p.tr_titres ? 'Dont ' + eur(p.tr_titres) + ' d’actions' : 'Solde au ' + p.tr_date.slice(0, 5), val: p.tr === null ? '—' : eur(p.tr), clic: () => placer('tr'), chev: true }),
+      ligne({ ic: 'cible', ton: 'var(--orange)', titre: 'Share for you SPIE', sous: p.spie === null ? 'À saisir' : p.spie_date ? 'Valeur du ' + p.spie_date.slice(0, 5) : 'Montant versé', val: p.spie === null ? '—' : eur(p.spie), clic: () => placer('spie'), chev: true }),
       ligne({ ic: 'diplome', ton: 'var(--red)', titre: 'Prêt étudiant', sous: p.fin_pret ? 'Fin en ' + p.fin_pret : 'À saisir une fois', val: p.dette === null ? '—' : eur(-p.dette), valCls: 'neg', clic: () => placer('pret'), chev: true })]));
   });
   // Ma répartition : le repère 50 / 30 / 20 sur les mois terminés, en moyenne ou sur le mois dernier
@@ -646,6 +647,15 @@
     }
     else if (enCours === 'pea') { if (!(val(0) >= 0)) return 'Tape un montant positif.'; P.pea = (P.pea || []).filter((x) => x.date !== auj()).concat([{ date: auj(), valeur: val(0) }]); }
     else if (enCours === 'tr') { if (!isFinite(val(0))) return 'Tape un montant, par exemple 5 478,40.'; const fins = Object.assign({}, P.tr && P.tr.fins); fins[auj().slice(0, 7)] = val(0); P.tr = Object.assign({}, P.tr, { date: auj(), solde: val(0), fins }); }
+    else if (enCours === 'spie') {
+      if (!(val(0) >= 0)) return 'Tape la valeur de tes parts, par exemple 1 945.';
+      const ab = $('pl-1').value.trim() === '' ? 0 : val(1); if (!(ab >= 0)) return 'Abondement : tape un montant, ou laisse vide.';
+      const S = Object.assign({ valeurs: [], abondements: [] }, P.spie), an = auj().slice(0, 4);
+      S.valeurs = S.valeurs.filter((x) => x.date !== auj()).concat([{ date: auj(), valeur: val(0) }]);
+      // Un abondement par année : la nouvelle saisie remplace celle de l'année
+      S.abondements = S.abondements.filter((x) => x.date.slice(0, 4) !== an).concat(ab > 0 ? [{ date: (S.abondements.find((x) => x.date.slice(0, 4) === an) || {}).date || auj(), montant: ab }] : []);
+      P.spie = S;
+    }
     else if (enCours === 'pret') {
       const d = $('pl-3').value.trim();
       if (!(val(0) >= 0)) return 'Capital restant : tape un montant positif.';
@@ -669,6 +679,7 @@
       livret: ['Livret A', 'Valeur aujourd’hui. Ensuite, l’appli suit seule les virements depuis et vers le livret, et ajoute chaque 1er janvier les intérêts estimés avec le taux indiqué.', [...champ(0, 'Valeur (€)', p.livret), ...champ(1, 'Taux annuel (%)', p.livret_taux)]],
       pea: ['PEA', 'Le plus simple : importe l’« État du patrimoine net » de Trade Republic (PDF, bouton d’import en haut de Patrimoine). Sinon, tape la valeur affichée aujourd’hui.', champ(0, 'Valeur (€)', p.pea)],
       tr: ['Trade Republic', 'Le plus simple : importe l’« État du patrimoine net » (PDF) ou l’export CSV de Trade Republic (bouton d’import, en haut de Patrimoine). Sinon, tape le solde espèces.', champ(0, 'Solde espèces (€)', P.tr ? P.tr.solde : null)],
+      spie: ['Share for you SPIE', 'Valeur de toutes tes parts aujourd’hui, abondement compris : sur Regard-ES ou ton relevé SPIE. Les prélèvements SPIE sur Trade Republic sont repérés seuls. Abondement : ce que SPIE a ajouté cette année, à saisir une fois.', [...champ(0, 'Valeur de tes parts (€)', p.spie), ...champ(1, 'Abondement de l’année (€)', p.spie_abond || null)]],
       pret: ['Prêt étudiant', 'Capital restant dû aujourd’hui, d’après ton tableau d’amortissement.', [...champ(0, 'Capital restant (€)', p.dette), ...champ(1, 'Taux annuel (%)', P.pret && P.pret.taux), ...champ(2, 'Mensualité (€)', P.pret && P.pret.mensualite), ...champ(3, 'Mois du déblocage (AAAA-MM, facultatif)', P.pret && P.pret.debut, 'texte')]]
     }[k];
     $('pl-titre').textContent = T[0]; $('pl-aide').textContent = T[1]; $('pl-champs').replaceChildren(...T[2]);

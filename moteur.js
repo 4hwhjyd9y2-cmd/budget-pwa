@@ -681,7 +681,7 @@
   }
 
   // ---------- Patrimoine ----------
-  // bundle.patrimoine : { livret: {valeur, date}, pea: [{date, valeur}], tr: {date, solde, fins: {mois: solde}, titres (actions du compte-titres, facultatif)}, pret: {capital, date, taux, mensualite, debut} }
+  // bundle.patrimoine : { livret: {valeur, date}, pea: [{date, valeur}], tr: {date, solde, fins: {mois: solde}, versements, spie: [{date, montant}], titres, actions}, spie: {valeurs: [{date, valeur}], abondements: [{date, montant}]}, pret: {capital, date, taux, mensualite, debut} }
   // Livret A : valeur saisie, ajustée par les virements depuis ou vers le livret vus sur le compte courant.
   function patrimoine(bundle, mc, depMois) {
     const P = bundle.patrimoine || {}, ops = bundle.operations || [];
@@ -703,6 +703,14 @@
     };
     // Avant la première valeur saisie, le PEA compte pour 0 (sauf pour la valeur du jour)
     const peaAu = (d) => { const l = (P.pea || []).filter((x) => x.date <= d).sort((a, b) => (a.date < b.date ? 1 : -1))[0]; return l ? l.valeur : (P.pea || []).length ? 0 : null; };
+    // Share for you SPIE : dernière valeur saisie, plus les prélèvements vus sur Trade Republic après elle ; sans valeur saisie, le total versé
+    const spieVers = (P.tr && P.tr.spie) || [], spieVals = (P.spie && P.spie.valeurs) || [];
+    const spieAu = (d) => {
+      const v = spieVals.filter((x) => x.date <= d).sort((a, b) => (a.date < b.date ? 1 : -1))[0], depuis = v ? v.date : '';
+      const ajout = spieVers.filter((x) => x.date > depuis && x.date <= d).reduce((s, x) => s + Number(x.montant), 0);
+      return v || ajout ? r2((v ? Number(v.valeur) : 0) + ajout) : null;
+    };
+    const abondements = (P.spie && P.spie.abondements) || [];
     const trAu = (m) => {
       if (!P.tr) return null;
       const ks = Object.keys(P.tr.fins || {}).filter((k) => k <= m).sort();
@@ -725,14 +733,15 @@
     };
     const aujourd = bundle.export || new Date().toISOString().slice(0, 10);
     const livret = livretAu(aujourd), pea = peaAu(aujourd), titres = P.tr && P.tr.titres ? Number(P.tr.titres) : 0, tr = P.tr ? r2(P.tr.solde + titres) : null, dette = detteAu(mc);
-    const brut = r2((livret || 0) + (pea || 0) + (tr || 0)), netV = r2(brut - (dette || 0));
+    const spieV = spieAu(aujourd), spieDer = spieVals.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const brut = r2((livret || 0) + (pea || 0) + (tr || 0) + (spieV || 0)), netV = r2(brut - (dette || 0));
     // Courbe : fins de mois, depuis le déblocage du prêt (ou 12 mois au plus)
     let m0 = moisDecale(mc, -11);
     if (P.pret && P.pret.debut && P.pret.debut > m0) m0 = P.pret.debut;
     const courbe = [];
     for (let m = m0; m <= mc; m = moisDecale(m, 1)) {
       const d = m === mc ? aujourd : finMois(m);
-      const b = r2((livretAu(d) || 0) + (peaAu(d) || 0) + (m === mc ? tr || 0 : trAu(m) || 0)), dt = detteAu(m) || 0;
+      const b = r2((livretAu(d) || 0) + (peaAu(d) || 0) + (m === mc ? tr || 0 : trAu(m) || 0) + (spieAu(d) || 0)), dt = detteAu(m) || 0;
       // suivi : le PEA et Trade Republic comptent pour 0 avant leur première valeur saisie, la variation n'a alors pas de sens
       const suivi = (!P.pea || P.pea.some((x) => x.date <= d)) && (!P.tr || m === mc || Object.keys(P.tr.fins || {}).some((k) => k <= m));
       courbe.push({ mois: m, brut: b, dette: dt, net: r2(b - dt), suivi });
@@ -751,7 +760,9 @@
       const m0 = moisDecale(m, -1), d0 = finReelle(m0), d1 = finReelle(m);
       const versLivret = -fluxLivret.filter((o) => o.date > d0 && o.date <= d1).reduce((s, o) => s + Number(o.montant), 0);
       const versTR = P.tr && P.tr.versements ? Number(P.tr.versements[m] || 0) : 0;
-      const pret = P.pret ? r2((detteAu(m0) || 0) - (detteAu(m) || 0)) : 0;
+      // detteAu(m) est la dette avant la mensualité du mois : la dette de fin de mois est celle du mois suivant
+      const pret = P.pret ? r2((detteAu(m) || 0) - (detteAu(moisDecale(m, 1)) || 0)) : 0;
+      const abond = r2(abondements.filter((x) => x.date > d0 && x.date <= d1).reduce((s, x) => s + Number(x.montant), 0));
       const manque = [];
       const peaV = (d) => (P.pea && P.pea.length ? pres(P.pea, d) : 0), actV = (d) => (actions.length ? pres(actions, d) : (P.tr && P.tr.titres ? null : 0));
       const trCash = (mm) => (P.tr ? (trAu(mm) || 0) : 0);
@@ -763,13 +774,13 @@
       if (P.tr && P.tr.fins && !P.tr.versements) manque.push('un nouvel import de l’export Trade Republic');
       if (P.tr && P.tr.date && P.tr.date < d1 && jours(P.tr.date, d1) > 10) manque.push('l’export Trade Republic de fin ' + moisNom(m));
       const livret = r2((livretAu(d1) || 0) - (livretAu(d0) || 0));
-      const mis = r2(versLivret + versTR);
+      const mis = r2(versLivret + versTR + abond), spieD = r2((spieAu(d1) || 0) - (spieAu(d0) || 0));
       let marches = null, total = null;
       if (!manque.length) {
-        const place = r2(livret + (p1 - p0) + (a1 - a0) + (trCash(m) - trCash(m0)));
+        const place = r2(livret + (p1 - p0) + (a1 - a0) + (trCash(m) - trCash(m0)) + spieD);
         total = r2(place + pret); marches = r2(total - mis - pret);
       }
-      return { mois: m, mis, mis_livret: r2(versLivret), mis_tr: r2(versTR), pret, marches, total, manque };
+      return { mois: m, mis, mis_livret: r2(versLivret), mis_tr: r2(versTR), mis_abond: abond, pret, marches, total, manque };
     };
     let mb = moisDecale(mc, -1), b0 = moisDecale(mc, -12);
     if (P.pret && P.pret.debut && moisDecale(P.pret.debut, 1) > b0) b0 = moisDecale(P.pret.debut, 1);
@@ -779,6 +790,7 @@
     return {
       complet: livret !== null && pea !== null && tr !== null && dette !== null,
       livret, pea, pea_date: peaDer ? frDate(peaDer.date) : '', tr, tr_titres: titres, tr_date: P.tr ? frDate(P.tr.date) : '',
+      spie: spieV, spie_date: spieDer ? frDate(spieDer.date) : '', spie_abond: r2(abondements.filter((x) => x.date.slice(0, 4) === aujourd.slice(0, 4)).reduce((s, x) => s + Number(x.montant), 0)),
       dette, fin_pret: finPret(), brut, net: netV, courbe, bouges,
       livret_taux: P.livret && P.livret.taux ? Number(P.livret.taux) : null,
       matelas: depMois > 0 ? Math.round((livret || 0) / depMois * 10) / 10 : 0
@@ -831,11 +843,14 @@
     let s = 0; const fins = {};
     rows.forEach((c) => { s += n(c[iA]) + n(c[iF]) + n(c[iT]); fins[c[iD].slice(0, 7)] = r2(s); });
     // Argent entré ou sorti du compte-titres et du PEA (virements, paiements par carte), par mois : ce n'est pas un gain de marché
-    const iY = ix('type'), versements = {};
+    // Les prélèvements de l'épargne salariale SPIE (Share for you) vont vers un autre placement suivi : ils sont gardés à part (spie)
+    const iY = ix('type'), iDs = ix('description'), iCp = ix('counterparty_name'), versements = {}, spie = [];
     if (iY >= 0) lignes.slice(1).map(champs).filter((c) => /^\d{4}-\d\d-\d\d/.test(c[iD]) && /^TRANSFER|^CARD_TRANSACTION/.test(c[iY] || '')).forEach((c) => {
-      const m = c[iD].slice(0, 7); versements[m] = r2((versements[m] || 0) + n(c[iA]) + n(c[iF]) + n(c[iT]));
+      const mt = r2(n(c[iA]) + n(c[iF]) + n(c[iT]));
+      if (/DIRECT_DEBIT/.test(c[iY]) && /\bSPIE\b/i.test((c[iDs] || '') + ' ' + (c[iCp] || '')) && mt < 0) { spie.push({ date: c[iD].slice(0, 10), montant: -mt }); return; }
+      const m = c[iD].slice(0, 7); versements[m] = r2((versements[m] || 0) + mt);
     });
-    return { date: rows.length ? rows[rows.length - 1][iD].slice(0, 10) : '', solde: r2(s), fins, versements };
+    return { date: rows.length ? rows[rows.length - 1][iD].slice(0, 10) : '', solde: r2(s), fins, versements, spie };
   }
   const estTR = (texte) => /"?account_type"?/.test(texte.slice(0, 400)) && /"?transaction_id"?/.test(texte.slice(0, 400));
 
