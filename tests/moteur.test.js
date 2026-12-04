@@ -325,6 +325,12 @@
   proche('PEA', etat.pea, 3000);
   proche('espèces', etat.especes, 250);
   proche('actions du compte-titres (l’en-tête « COMPTE-TITRES » sans montant est ignoré)', etat.titres, 1234.5);
+  const ancien = pdfTest([[50, 700, 'ÉTAT DU PATRIMOINE NET'], [50, 690, 'au 01.10.2026'], [50, 620, 'PORTEFEUILLE VALEUR EN EUR'],
+    [50, 600, 'Compte-Titres'], [500, 600, '1.000,00'], [50, 595, 'Obligataire'], [500, 595, '40,00'], [50, 592, 'Wallet Crypto'], [500, 592, '11,50'],
+    [50, 590, 'Espèces'], [500, 590, '250,00'], [50, 580, 'Plan d’Épargne en Actions'], [500, 580, '3 000,00'], [50, 570, 'TOTAL'], [500, 570, '4.301,50 EUR']]);
+  const etatAncien = M.etatTR(M.textePDF(ancien.u8, ancien.donnees));
+  proche('obligations et crypto comptent avec les actions du compte-titres', etatAncien.titres, 1051.5);
+  proche('et le total tombe juste', etatAncien.pea + etatAncien.especes + etatAncien.titres, etatAncien.total);
   const faux = pdfTest(lignesEtat.map((l) => (l[2] === '4.484,50 EUR' ? [l[0], l[1], '9.999,00 EUR'] : l)));
   let refus = ''; try { M.etatTR(M.textePDF(faux.u8, faux.donnees)); } catch (e) { refus = e.message; }
   noter('un total qui ne tombe pas juste est refusé', /ne tombent pas juste/.test(refus), refus);
