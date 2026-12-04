@@ -335,6 +335,31 @@
   proche('Trade Republic = espèces + actions', cTit.tr, 1484.5);
   proche('actions affichées à part', cTit.tr_titres, 1234.5);
 
+  // ---------- Ce qui a bougé dans le mois ----------
+  dans('Patrimoine : ce qui a bougé dans le mois');
+  const patBouge = { livret: { valeur: 3000, date: '2026-04-01' }, pea: [{ date: '2026-04-30', valeur: 5000 }, { date: '2026-05-31', valeur: 5200 }],
+    tr: { date: '2026-05-31', solde: 300, fins: { '2026-04': 100, '2026-05': 300 }, versements: { '2026-05': 150 }, actions: [{ date: '2026-04-29', valeur: 1000 }, { date: '2026-06-02', valeur: 1100 }] },
+    pret: { capital: 1000, date: '2026-04-01', taux: 0, mensualite: 100 } };
+  const bMai = M.calculer(donnees({ patrimoine: patBouge })).vue.patrimoine.bouges[0];
+  egal('le mois montré est le dernier mois terminé', bMai.mois, '2026-05');
+  proche('mis de côté : virements vers le Livret A + versements Trade Republic et PEA', bMai.mis, 450);
+  proche('prêt remboursé : baisse de la dette', bMai.pret, 100);
+  proche('marchés : variation du PEA, des actions et des espèces, moins les versements', bMai.marches, 350);
+  proche('les trois lignes font la variation de la valeur nette', bMai.mis + bMai.pret + bMai.marches, bMai.total);
+  const bSansFin = M.calculer(donnees({ patrimoine: Object.assign({}, patBouge, { pea: [{ date: '2026-04-30', valeur: 5000 }] }) })).vue.patrimoine.bouges[0];
+  noter('sans valeur du PEA en fin de mois, marchés reste inconnu', bSansFin.marches === null && bSansFin.total === null, bSansFin);
+  noter('et on dit ce qui manque', bSansFin.manque.some((t) => /PEA fin mai/.test(t)), bSansFin.manque.join(' / '));
+  const bAncienTR = M.calculer(donnees({ patrimoine: Object.assign({}, patBouge, { tr: Object.assign({}, patBouge.tr, { versements: undefined }) }) })).vue.patrimoine.bouges[0];
+  noter('un ancien import Trade Republic sans versements demande un nouvel import', bAncienTR.marches === null && bAncienTR.manque.some((t) => /nouvel import/.test(t)), bAncienTR.manque);
+  const trCsv = M.lireTR(['"datetime","date","account_type","category","type","name","amount","fee","tax","transaction_id"',
+    '"","2026-05-02","DEFAULT","CASH","TRANSFER_INSTANT_INBOUND","X","200.00","","","t1"',
+    '"","2026-05-10","DEFAULT","TRADING","BUY","Y","-150.00","-1.00","","t2"',
+    '"","2026-05-12","DEFAULT","CASH","CARD_TRANSACTION","Z","-20.00","","","t3"',
+    '"","2026-05-20","PEA","CASH","TRANSFER_IN","","100.00","","","t4"',
+    '"","2026-05-25","DEFAULT","CASH","DIVIDEND","Y","3.00","","","t5"'].join('\n'));
+  proche('export Trade Republic : versements du mois (virements et carte, PEA compris)', trCsv.versements['2026-05'], 280);
+  proche('export Trade Republic : solde espèces hors PEA inchangé', trCsv.solde, 32);
+
   // ---------- Lecture du relevé et classement ----------
   dans('Lecture du relevé et classement');
   const csv = [

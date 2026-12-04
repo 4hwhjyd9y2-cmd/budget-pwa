@@ -737,11 +737,49 @@
       const suivi = (!P.pea || P.pea.some((x) => x.date <= d)) && (!P.tr || m === mc || Object.keys(P.tr.fins || {}).some((k) => k <= m));
       courbe.push({ mois: m, brut: b, dette: dt, net: r2(b - dt), suivi });
     }
+    // Ce qui a bougé dans un mois terminé : valeur nette de fin du mois d'avant à fin du mois.
+    // Mis de côté = argent entré dans le Livret A, le PEA et Trade Republic ; prêt = baisse de la dette ;
+    // marchés = le reste (gains et pertes du PEA et des actions, intérêts). Une valeur du PEA ou des actions
+    // n'est prise que si elle date de moins de 10 jours autour de la fin du mois, sinon marchés reste inconnu.
+    const jours = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+    const finReelle = (m) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)); return d.toISOString().slice(0, 10); };
+    const pres = (liste, d) => { const l = (liste || []).filter((x) => jours(x.date, d) <= 10).sort((a, b) => jours(a.date, d) - jours(b.date, d))[0]; return l ? Number(l.valeur) : null; };
+    // Actions du compte-titres, datées à chaque import du PDF ; avant cet historique, seule la dernière valeur, à la date du dernier PDF (dernière valeur du PEA)
+    const peaFin = (P.pea || []).reduce((a, x) => (x.date > a ? x.date : a), '');
+    const actions = P.tr && P.tr.actions && P.tr.actions.length ? P.tr.actions : P.tr && P.tr.titres && peaFin ? [{ date: peaFin, valeur: P.tr.titres }] : [];
+    const bouge = (m) => {
+      const m0 = moisDecale(m, -1), d0 = finReelle(m0), d1 = finReelle(m);
+      const versLivret = -fluxLivret.filter((o) => o.date > d0 && o.date <= d1).reduce((s, o) => s + Number(o.montant), 0);
+      const versTR = P.tr && P.tr.versements ? Number(P.tr.versements[m] || 0) : 0;
+      const pret = P.pret ? r2((detteAu(m0) || 0) - (detteAu(m) || 0)) : 0;
+      const manque = [];
+      const peaV = (d) => (P.pea && P.pea.length ? pres(P.pea, d) : 0), actV = (d) => (actions.length ? pres(actions, d) : (P.tr && P.tr.titres ? null : 0));
+      const trCash = (mm) => (P.tr ? (trAu(mm) || 0) : 0);
+      const p0 = peaV(d0), p1 = peaV(d1), a0 = actV(d0), a1 = actV(d1);
+      if (p0 === null) manque.push('la valeur du PEA début ' + moisNom(m));
+      if (p1 === null) manque.push('la valeur du PEA fin ' + moisNom(m));
+      if (a0 === null) manque.push('tes actions début ' + moisNom(m));
+      if (a1 === null) manque.push('tes actions fin ' + moisNom(m));
+      if (P.tr && P.tr.fins && !P.tr.versements) manque.push('un nouvel import de l’export Trade Republic');
+      if (P.tr && P.tr.date && P.tr.date < d1 && jours(P.tr.date, d1) > 10) manque.push('l’export Trade Republic de fin ' + moisNom(m));
+      const livret = r2((livretAu(d1) || 0) - (livretAu(d0) || 0));
+      const mis = r2(versLivret + versTR);
+      let marches = null, total = null;
+      if (!manque.length) {
+        const place = r2(livret + (p1 - p0) + (a1 - a0) + (trCash(m) - trCash(m0)));
+        total = r2(place + pret); marches = r2(total - mis - pret);
+      }
+      return { mois: m, mis, mis_livret: r2(versLivret), mis_tr: r2(versTR), pret, marches, total, manque };
+    };
+    let mb = moisDecale(mc, -1), b0 = moisDecale(mc, -12);
+    if (P.pret && P.pret.debut && moisDecale(P.pret.debut, 1) > b0) b0 = moisDecale(P.pret.debut, 1);
+    const bouges = [];
+    for (; mb >= b0; mb = moisDecale(mb, -1)) bouges.push(bouge(mb));
     const peaDer = (P.pea || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     return {
       complet: livret !== null && pea !== null && tr !== null && dette !== null,
       livret, pea, pea_date: peaDer ? frDate(peaDer.date) : '', tr, tr_titres: titres, tr_date: P.tr ? frDate(P.tr.date) : '',
-      dette, fin_pret: finPret(), brut, net: netV, courbe,
+      dette, fin_pret: finPret(), brut, net: netV, courbe, bouges,
       livret_taux: P.livret && P.livret.taux ? Number(P.livret.taux) : null,
       matelas: depMois > 0 ? Math.round((livret || 0) / depMois * 10) / 10 : 0
     };
@@ -792,7 +830,12 @@
     const n = (x) => (x ? Number(x) : 0);
     let s = 0; const fins = {};
     rows.forEach((c) => { s += n(c[iA]) + n(c[iF]) + n(c[iT]); fins[c[iD].slice(0, 7)] = r2(s); });
-    return { date: rows.length ? rows[rows.length - 1][iD].slice(0, 10) : '', solde: r2(s), fins };
+    // Argent entré ou sorti du compte-titres et du PEA (virements, paiements par carte), par mois : ce n'est pas un gain de marché
+    const iY = ix('type'), versements = {};
+    if (iY >= 0) lignes.slice(1).map(champs).filter((c) => /^\d{4}-\d\d-\d\d/.test(c[iD]) && /^TRANSFER|^CARD_TRANSACTION/.test(c[iY] || '')).forEach((c) => {
+      const m = c[iD].slice(0, 7); versements[m] = r2((versements[m] || 0) + n(c[iA]) + n(c[iF]) + n(c[iT]));
+    });
+    return { date: rows.length ? rows[rows.length - 1][iD].slice(0, 10) : '', solde: r2(s), fins, versements };
   }
   const estTR = (texte) => /"?account_type"?/.test(texte.slice(0, 400)) && /"?transaction_id"?/.test(texte.slice(0, 400));
 
