@@ -369,6 +369,9 @@
   const patJuin = Object.assign({}, patSpie, { spie: { valeurs: [{ date: '2026-06-05', valeur: 940 }], abondements: [{ date: '2026-06-05', montant: 340 }] } });
   const bJuin = M.calculer(donnees({ export: '2026-07-03', patrimoine: patJuin })).vue.patrimoine.bouges[0];
   proche('l’abondement compte dans le mis de côté de son mois', bJuin.mis_abond, 340);
+  const bApres = M.calculer(donnees({ patrimoine: Object.assign({}, patSpie, { spie: { valeurs: [{ date: '2026-06-20', valeur: 950 }] }, pea: patBouge.pea.concat([{ date: '2026-06-20', valeur: 5300 }]) }) })).vue.patrimoine;
+  proche('une valeur SPIE saisie après le dernier relevé compte', bApres.spie, 950);
+  proche('une valeur du PEA saisie après le dernier relevé compte', bApres.pea, 5300);
   const trSpie = M.lireTR(['"datetime","date","account_type","category","type","name","amount","fee","tax","description","counterparty_name","transaction_id"',
     '"","2026-05-30","DEFAULT","CASH","TRANSFER_DIRECT_DEBIT_INBOUND","","-600.00","","","Sepa Direct Debit transfer to SPIE France","","t1"',
     '"","2026-05-02","DEFAULT","CASH","TRANSFER_INSTANT_INBOUND","","200.00","","","Incoming transfer","","t2"'].join('\n'));
