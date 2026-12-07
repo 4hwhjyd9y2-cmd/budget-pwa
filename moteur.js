@@ -732,8 +732,10 @@
       return moisLabel(m);
     };
     const aujourd = bundle.export || new Date().toISOString().slice(0, 10);
-    const livret = livretAu(aujourd), pea = peaAu(aujourd), titres = P.tr && P.tr.titres ? Number(P.tr.titres) : 0, tr = P.tr ? r2(P.tr.solde + titres) : null, dette = detteAu(mc);
-    const spieV = spieAu(aujourd), spieDer = spieVals.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    // Valeur du jour : une saisie faite après le dernier relevé (PEA, SPIE) compte quand même
+    const derSaisie = [...(P.pea || []), ...((P.spie && P.spie.valeurs) || [])].reduce((m, x) => (x.date > m ? x.date : m), aujourd);
+    const livret = livretAu(aujourd), pea = peaAu(derSaisie), titres = P.tr && P.tr.titres ? Number(P.tr.titres) : 0, tr = P.tr ? r2(P.tr.solde + titres) : null, dette = detteAu(mc);
+    const spieV = spieAu(derSaisie), spieDer = spieVals.slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const brut = r2((livret || 0) + (pea || 0) + (tr || 0) + (spieV || 0)), netV = r2(brut - (dette || 0));
     // Courbe : fins de mois, depuis le déblocage du prêt (ou 12 mois au plus)
     let m0 = moisDecale(mc, -11);
